@@ -1,0 +1,65 @@
+# One-shot OAuth 2.0 bootstrap — stores the X refresh token on the data PVC.
+#
+# Run this ONCE per account/app (not per deployment):
+#   1. Authorize locally (browser + loopback callback):  npm run auth
+#   2. Put the refresh token in the Secret:
+#        X_REFRESH_TOKEN=$(node -e "console.log(JSON.parse(require('fs').readFileSync('data/x-oauth2.json','utf8')).refreshToken)")
+#        kubectl create secret generic auto-media-poster --from-env-file=.env \
+#          --from-literal=X_REFRESH_TOKEN="$X_REFRESH_TOKEN" \
+#          --dry-run=client -o yaml | kubectl apply -f -
+#   3. Run this job (it only refreshes the token and calls /2/users/me — it never publishes):
+#        kubectl apply -f deploy/k8s-bootstrap-job.yaml
+#        kubectl logs -f job/auto-media-poster-bootstrap
+#   4. Then schedule the daily post:  kubectl apply -f deploy/k8s-cronjob.yaml
+#
+# Expected log: "✅ Token X valide — connecté en tant que @<compte>".
+# ttlSecondsAfterFinished lets the Job name be reused on a later re-authorization.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: auto-media-poster-bootstrap
+  labels:
+    app: auto-media-poster
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: auto-media-poster
+    spec:
+      restartPolicy: Never
+      # Same identity as the CronJob so the file it writes on the PVC stays writable there.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: bootstrap
+          image: ghcr.io/your-org/auto-media-poster:latest
+          imagePullPolicy: IfNotPresent
+          args: ["auth", "--check"]
+          envFrom:
+            - secretRef:
+                name: auto-media-poster
+          env:
+            - name: X_TOKEN_FILE
+              value: data/x-oauth2.json
+            - name: LOG_LEVEL
+              value: info
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: auto-media-poster-data

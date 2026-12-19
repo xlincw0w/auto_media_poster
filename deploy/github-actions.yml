@@ -1,0 +1,94 @@
+# Example GitHub Actions workflow — runs Auto Media Poster every day at 10:00 Europe/Paris.
+# Copy this file to `.github/workflows/daily-post.yml` and add the secrets below
+# (Repository → Settings → Secrets and variables → Actions).
+#
+# Secrets: LLM_API_KEY, X_CLIENT_ID, X_CLIENT_SECRET, X_REFRESH_TOKEN
+# Optional variable: LLM_MODEL (default deepseek-v4.1-flash)
+#
+# X_REFRESH_TOKEN is only a seed: the token file (data/x-oauth2.json) wins once it exists,
+# because X rotates refresh tokens on every use. The data/ cache below keeps that file.
+#
+# Note: GitHub-hosted runners are ephemeral, so `data/` (state + runs) is restored/saved
+# with actions/cache to keep the same-day guard, dedupe history and thread resume.
+name: Daily X post (Auto Media Poster)
+
+on:
+  schedule:
+    # GitHub Actions supports IANA timezones in schedule (DST-safe: 10:00 Paris year-round).
+    - cron: '0 10 * * *'
+      timezone: 'Europe/Paris'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (preview only, no X post)'
+        type: boolean
+        default: false
+      force:
+        description: 'Force a post even if already posted today'
+        type: boolean
+        default: false
+      theme:
+        description: 'Force theme: react | node | agentic-ai | system-design | devops | recap'
+        type: string
+        default: ''
+
+concurrency:
+  group: auto-media-poster
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LLM_BASE_URL: https://api.cheaperinference.com/v1
+      LLM_MODEL: ${{ vars.LLM_MODEL || 'deepseek-v4.1-flash' }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+      X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+      X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+      X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
+      X_TOKEN_FILE: data/x-oauth2.json
+      STATE_FILE: data/state.json
+      RUNS_DIR: data/runs
+      LOG_LEVEL: info
+      DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Restore pipeline state
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: amp-state-${{ github.run_id }}
+          restore-keys: |
+            amp-state-
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Run pipeline (generate → validate → publish)
+        run: |
+          ARGS=""
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          if [ -n "${{ github.event.inputs.theme }}" ]; then ARGS="$ARGS --theme ${{ github.event.inputs.theme }}"; fi
+          node dist/bin.js run $ARGS
+
+      - name: Save pipeline state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: amp-state-${{ github.run_id }}
+
+      - name: Upload audit trail
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amp-audit-${{ github.run_id }}
+          path: data/runs
+          if-no-files-found: ignore

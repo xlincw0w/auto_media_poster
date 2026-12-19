@@ -1,0 +1,42 @@
+{
+  "name": "auto-media-poster",
+  "version": "1.0.0",
+  "description": "Daily French tech veille bot for X.com — two-process generator/validator pipeline using DeepSeek v4.1 Flash (Cheaper Inference).",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "post": "tsx src/bin.ts run",
+    "generate": "tsx src/bin.ts generate",
+    "validate": "tsx src/bin.ts validate",
+    "publish": "tsx src/bin.ts publish",
+    "auth": "tsx src/bin.ts auth",
+    "daemon": "tsx src/bin.ts daemon",
+    "mock-llm": "node tools/mock-llm.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/bin.js run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write ."
+  },
+  "dependencies": {
+    "croner": "^11.2.0",
+    "openai": "^7.77.0",
+    "rss-parser": "^3.13.0",
+    "twitter-api-v2": "^1.31.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}
