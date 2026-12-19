@@ -1,25 +1,29 @@
 # One-shot OAuth 2.0 bootstrap — stores the X refresh token on the data PVC.
+# NOTE: the Helm chart in Ops/argocd-data/audio-media-poster is the source of truth for
+# the cluster deployment (ArgoCD app `audio-media-poster`). This standalone manifest is a
+# manual fallback.
 #
 # Run this ONCE per account/app (not per deployment):
 #   1. Authorize locally (browser + loopback callback):  npm run auth
 #   2. Put the refresh token in the Secret:
 #        X_REFRESH_TOKEN=$(node -e "console.log(JSON.parse(require('fs').readFileSync('data/x-oauth2.json','utf8')).refreshToken)")
-#        kubectl create secret generic auto-media-poster --from-env-file=.env \
+#        kubectl -n audio-media-poster create secret generic audio-media-poster --from-env-file=.env \
 #          --from-literal=X_REFRESH_TOKEN="$X_REFRESH_TOKEN" \
 #          --dry-run=client -o yaml | kubectl apply -f -
 #   3. Run this job (it only refreshes the token and calls /2/users/me — it never publishes):
-#        kubectl apply -f deploy/k8s-bootstrap-job.yaml
-#        kubectl logs -f job/auto-media-poster-bootstrap
-#   4. Then schedule the daily post:  kubectl apply -f deploy/k8s-cronjob.yaml
+#        kubectl -n audio-media-poster apply -f deploy/k8s-bootstrap-job.yaml
+#        kubectl -n audio-media-poster logs -f job/audio-media-poster-bootstrap
+#   4. Then schedule the daily post:  kubectl -n audio-media-poster apply -f deploy/k8s-cronjob.yaml
 #
 # Expected log: "✅ Token X valide — connecté en tant que @<compte>".
 # ttlSecondsAfterFinished lets the Job name be reused on a later re-authorization.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: auto-media-poster-bootstrap
+  name: audio-media-poster-bootstrap
+  namespace: audio-media-poster
   labels:
-    app: auto-media-poster
+    app: audio-media-poster
 spec:
   backoffLimit: 1
   activeDeadlineSeconds: 300
@@ -27,7 +31,7 @@ spec:
   template:
     metadata:
       labels:
-        app: auto-media-poster
+        app: audio-media-poster
     spec:
       restartPolicy: Never
       # Same identity as the CronJob so the file it writes on the PVC stays writable there.
@@ -38,7 +42,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: bootstrap
-          image: ghcr.io/your-org/auto-media-poster:latest
+          image: xlinc/audio-media-poster:e231b87ac329260f857bb02d85df994155de73d6
           imagePullPolicy: IfNotPresent
           args: ["auth", "--check"]
           envFrom:
@@ -62,4 +66,4 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: auto-media-poster-data
+            claimName: audio-media-poster-data

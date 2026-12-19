@@ -1,16 +1,20 @@
 # Kubernetes CronJob — every day at 10:00 Europe/Paris (native `timeZone`, DST-safe).
-# Build & push the image from deploy/Dockerfile first, then:
-#   kubectl create secret generic auto-media-poster --from-env-file=.env
-#   kubectl apply -f deploy/k8s-cronjob.yaml
+# NOTE: the Helm chart in Ops/argocd-data/audio-media-poster is the source of truth for
+# the cluster deployment (ArgoCD app `audio-media-poster`). This standalone manifest is a
+# manual fallback. Build & push the image from deploy/Dockerfile first, then:
+#   kubectl create namespace audio-media-poster
+#   kubectl -n audio-media-poster create secret generic audio-media-poster --from-env-file=.env
+#   kubectl -n audio-media-poster apply -f deploy/k8s-cronjob.yaml
 #
 # OAuth 2.0: authorize ONCE (see deploy/k8s-bootstrap-job.yaml). The refresh token then
 # lives on the PVC and is rotated automatically — no re-auth per run or per deployment.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: auto-media-poster
+  name: audio-media-poster
+  namespace: audio-media-poster
   labels:
-    app: auto-media-poster
+    app: audio-media-poster
 spec:
   schedule: "0 10 * * *"
   timeZone: "Europe/Paris"
@@ -25,7 +29,7 @@ spec:
       template:
         metadata:
           labels:
-            app: auto-media-poster
+            app: audio-media-poster
         spec:
           restartPolicy: Never
           # The image runs as uid 10001 (`poster`); fsGroup makes a fresh PVC writable.
@@ -35,13 +39,13 @@ spec:
             runAsGroup: 10001
             fsGroup: 10001
           containers:
-            - name: poster
-              image: ghcr.io/your-org/auto-media-poster:latest
+            - name: audio-media-poster
+              image: xlinc/audio-media-poster:e231b87ac329260f857bb02d85df994155de73d6
               imagePullPolicy: IfNotPresent
               args: ["run"]
               envFrom:
                 - secretRef:
-                    name: auto-media-poster
+                    name: audio-media-poster
               env:
                 - name: STATE_FILE
                   value: data/state.json
@@ -68,12 +72,13 @@ spec:
             # Persistent state (same-day guard, dedupe history, thread resume, audit trail).
             - name: data
               persistentVolumeClaim:
-                claimName: auto-media-poster-data
+                claimName: audio-media-poster-data
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: auto-media-poster-data
+  name: audio-media-poster-data
+  namespace: audio-media-poster
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
