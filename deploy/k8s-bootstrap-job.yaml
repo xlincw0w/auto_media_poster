@@ -47,12 +47,9 @@ spec:
           args: ["auth", "--check"]
           envFrom:
             - secretRef:
-                name: auto-media-poster
-          env:
-            - name: X_TOKEN_FILE
-              value: data/x-oauth2.json
-            - name: LOG_LEVEL
-              value: info
+                name: audio-media-poster
+            - configMapRef:
+                name: audio-media-poster-config
           volumeMounts:
             - name: data
               mountPath: /app/data
