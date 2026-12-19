@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createServer } from 'node:net';
-import { parseCallbackEndpoint, parseCallbackQuery, startCallbackServer } from './xAuth.js';
+import { parseCallbackEndpoint, parseCallbackQuery, refreshTokenEnvLine, startCallbackServer } from './xAuth.js';
 
 /** Asks the OS for a free loopback port, then releases it for the callback server. */
 function freePort(): Promise<number> {
@@ -61,5 +61,10 @@ describe('X OAuth 2.0 callback parsing', () => {
     } finally {
       await server.close();
     }
+  });
+});
+describe('refreshTokenEnvLine', () => {
+  it('formats the .env line for the refresh token', () => {
+    expect(refreshTokenEnvLine('rt-123')).toBe('X_REFRESH_TOKEN=rt-123');
   });
 });

@@ -112,6 +112,8 @@ cp .env.example .env   # puis renseigner les clés
 
 L'access token X vit **2 h** : chaque run le rafraîchit avec le refresh token (scope `offline.access`) et **persiste le nouveau couple** dans `X_TOKEN_FILE` — X peut tourner le refresh token à chaque usage. Ce fichier est gitignoré : ne le commitez jamais et gardez-le sur un volume persistant (PVC, cache GitHub Actions, disque local). Si ce volume est perdu (cache évincé, nouveau runner), relancez `npm run auth` et mettez à jour `X_REFRESH_TOKEN` avec la nouvelle valeur : ce seed sert aussi de **secours automatique** quand le token du fichier est refusé.
 
+Pour un `.env` autonome (CI, volume neuf) : `npm run auth -- --print-token` affiche directement la ligne `X_REFRESH_TOKEN=…` à coller dans `.env` ou dans un Secret.
+
 ### Compte Cheaper Inference
 
 1. Créer un compte, créditer le wallet (minimum indiqué dans leur dashboard), créer une clé `ci_live_…`.
@@ -143,7 +145,7 @@ npm run auth -- --check
 npm run daemon
 
 # Qualité
-npm test          # vitest (112 tests)
+npm test          # vitest (116 tests)
 npm run typecheck
 npm run build     # → dist/
 npm run lint
@@ -167,6 +169,8 @@ npm run lint
 - **429 / 5xx X** : retry avec backoff exponentiel (respecte `x-rate-limit-reset`). **403 duplicate** : non réessayé, erreur explicite.
 - **Refresh token X révoqué/expiré** (app modifiée, mot de passe changé, inactivité) : le run échoue avec un message explicite → relancer `npm run auth` pour réautoriser le compte.
 - **Brouillon non français** : la publication est refusée et le tweet fautif est indiqué → relancer `npm run generate` (ou `npm run post`) pour régénérer un fil français.
+- **Crédits X API épuisés (HTTP 402 « credits depleted »)** : message explicite → recharger le compte sur console.x.com (Billing), puis relancer 
+pm run publish -- --attempt N (aucun tweet n'a été envoyé, rien à dédupliquer).
 - **Double exécution le même jour** : bloquée par `lastPublishedDateKey` (date de Paris) + verrou `data/runs/<dateKey>/run.lock` ; `--force` l'outrepasse.
 - **État corrompu** : mis en quarantaine (`state.json.corrupt-<ts>`) et état vide recréé.
 
@@ -266,7 +270,7 @@ src/
   processes/              # generate.ts (Processus A), validate.ts (Processus B), publish.ts (Processus C)
 ```
 
-Tests : `vitest` (112 tests) — comptage X, assemblage du fil (titres français), détection de langue (FR/EN, marques tolérées), garde français à la publication, règles, seuils, boucle de révision, reprise de fil, retries, tokens OAuth 2.0 (fraîcheur/rotation/secours env), flux PKCE (URL, callback loopback, state), état/verrous, dates DST, config.
+Tests : `vitest` (116 tests) — comptage X, assemblage du fil (titres français), détection de langue (FR/EN, marques tolérées), garde français à la publication, règles, seuils, boucle de révision, reprise de fil, retries, tokens OAuth 2.0 (fraîcheur/rotation/secours env), flux PKCE (URL, callback loopback, state), état/verrous, dates DST, config.
 
 ```bash
 npm test

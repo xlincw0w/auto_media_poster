@@ -110,8 +110,15 @@ export function startCallbackServer(
 export interface XAuthOptions {
   /** Refreshes the stored token and calls /2/users/me — never publishes. */
   check?: boolean;
+  /** Prints `X_REFRESH_TOKEN=...` so it can be pasted into .env / a Secret. */
+  printToken?: boolean;
   print?: (line: string) => void;
   timeoutMs?: number;
+}
+
+/** Line to paste into `.env` (the refresh token is a secret: never commit or share it). */
+export function refreshTokenEnvLine(refreshToken: string): string {
+  return `X_REFRESH_TOKEN=${refreshToken}`;
 }
 
 /**
@@ -130,7 +137,12 @@ export async function runXAuthorization(config: AppConfig, options: XAuthOptions
   }
 
   if (options.check) {
-    return checkStoredToken(config, { clientId, clientSecret, print });
+    return checkStoredToken(config, {
+      clientId,
+      clientSecret,
+      print,
+      printToken: options.printToken ?? false,
+    });
   }
 
   const bootstrap = new TwitterApi({ clientId, clientSecret });
@@ -176,6 +188,11 @@ export async function runXAuthorization(config: AppConfig, options: XAuthOptions
     print('');
     print(`✅ Autorisation enregistrée pour @${me.data.username} (${me.data.name}).`);
     print(`   Tokens écrits dans ${config.xTokenFile} — fichier gitignoré, ne le partagez pas.`);
+    if (options.printToken) {
+      print('');
+      print('Refresh token à coller dans .env ou dans un Secret (secret : ne pas partager) :');
+      print(refreshTokenEnvLine(logged.refreshToken));
+    }
     print('   Vérification sans publier : npm run auth -- --check');
     logger.info('Autorisation OAuth 2.0 X enregistrée', { username: me.data.username, file: config.xTokenFile });
     return 0;
@@ -186,7 +203,7 @@ export async function runXAuthorization(config: AppConfig, options: XAuthOptions
 
 async function checkStoredToken(
   config: AppConfig,
-  ctx: { clientId: string; clientSecret: string; print: (line: string) => void },
+  ctx: { clientId: string; clientSecret: string; print: (line: string) => void; printToken: boolean },
 ): Promise<number> {
   const tokens = loadXTokens(config.xTokenFile);
   const refreshToken = resolveRefreshToken(tokens, config.xRefreshToken);
@@ -195,12 +212,18 @@ async function checkStoredToken(
   }
   const bootstrap = new TwitterApi({ clientId: ctx.clientId, clientSecret: ctx.clientSecret });
   const refreshed = await bootstrap.refreshOAuth2Token(refreshToken);
-  saveXTokens(config.xTokenFile, mergeRefreshedTokens(tokens, refreshed));
+  const merged = mergeRefreshedTokens(tokens, refreshed);
+  saveXTokens(config.xTokenFile, merged);
   const me = await refreshed.client.v2.me();
   ctx.print(`✅ Token X valide — connecté en tant que @${me.data.username} (${me.data.name}).`);
   ctx.print(
     `   Access token valable ${Math.round(refreshed.expiresIn / 60)} min ; tokens persistés dans ${config.xTokenFile}.`,
   );
+  if (ctx.printToken && merged.refreshToken) {
+    ctx.print('');
+    ctx.print('Refresh token courant (secret : ne pas partager) :');
+    ctx.print(refreshTokenEnvLine(merged.refreshToken));
+  }
   logger.info('Vérification OAuth 2.0 X réussie', { username: me.data.username });
   return 0;
 }

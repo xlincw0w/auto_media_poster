@@ -88,7 +88,10 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       return 0;
     }
     case 'auth':
-      return runXAuthorization(config, { check: boolFlag(flags.get('check')) });
+      return runXAuthorization(config, {
+        check: boolFlag(flags.get('check')),
+        printToken: boolFlag(flags.get('print-token')),
+      });
     default:
       logger.error(
         `Commande inconnue: ${command}. Commandes: run | generate | validate | publish | auth | daemon`,

@@ -4,6 +4,7 @@ import type { Draft, State } from '../types.js';
 import { emptyState } from '../state.js';
 import {
   createXClient,
+  explainXError,
   isDuplicateTweetError,
   isRetryable,
   publishThreadToX,
@@ -384,5 +385,24 @@ describe('retry helpers', () => {
     expect(isDuplicateTweetError({ code: 403, data: { detail: 'Status is a duplicate.' } })).toBe(true);
     expect(isDuplicateTweetError({ code: 403, data: { errors: [{ code: 187 }] } })).toBe(true);
     expect(isDuplicateTweetError({ code: 403, data: { detail: 'Forbidden' } })).toBe(false);
+  });
+});
+describe('explainXError', () => {
+  it('explains depleted X API credits', () => {
+    const err = explainXError({
+      code: 402,
+      data: { status: 402, detail: 'credits depleted', title: 'Payment Required' },
+    });
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/Crédits X API épuisés.*console\.x\.com/);
+  });
+
+  it('explains a rejected token', () => {
+    expect((explainXError({ code: 401 }) as Error).message).toMatch(/npm run auth/);
+  });
+
+  it('returns other errors untouched', () => {
+    const err = { code: 503 };
+    expect(explainXError(err)).toBe(err);
   });
 });

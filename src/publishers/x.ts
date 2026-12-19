@@ -157,6 +157,23 @@ export function isDuplicateTweetError(err: unknown): boolean {
   return Array.isArray(e.data?.errors) && e.data.errors.some((x) => x.code === 187);
 }
 
+/** Turns a raw X API error into an actionable message for the common failures. */
+export function explainXError(err: unknown): unknown {
+  const e = err as { code?: number; data?: { status?: number; detail?: string; title?: string } } | null;
+  const status = e?.data?.status ?? e?.code;
+  const text = `${e?.data?.detail ?? ''} ${e?.data?.title ?? ''}`.toLowerCase();
+  if (status === 402 || text.includes('credits depleted')) {
+    return new Error(
+      'Crédits X API épuisés (HTTP 402 « credits depleted ») : rechargez le compte sur ' +
+        'https://console.x.com (Billing), puis relancez la publication.',
+    );
+  }
+  if (status === 401) {
+    return new Error('Token X refusé (HTTP 401) : relancez « npm run auth » pour réautoriser le compte.');
+  }
+  return err;
+}
+
 async function withRetry<T>(
   fn: () => Promise<T>,
   options: {
@@ -171,7 +188,7 @@ async function withRetry<T>(
       return await fn();
     } catch (err) {
       lastErr = err;
-      if (!isRetryable(err) || attempt === options.maxAttempts) throw err;
+      if (!isRetryable(err) || attempt === options.maxAttempts) throw explainXError(err);
       const delay = retryDelayMs(err, attempt);
       options.onRetry?.(err, attempt, delay);
       await options.sleep(delay);
