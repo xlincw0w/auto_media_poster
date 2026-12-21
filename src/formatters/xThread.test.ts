@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assembleThread,
+  clampTweetText,
   extractUrls,
   sanitizeHashtags,
   xLength,
@@ -64,10 +65,52 @@ describe('xLength (weighted X character count)', () => {
     expect(xLength('voir https://example.com/a et plus')).toBe(5 + 23 + 8); // "voir " + 23 + " et plus"
   });
 
-  it('counts emoji / wide code points as 2 and ignores variation selectors', () => {
+  it('counts an emoji sequence (variation selector, ZWJ, keycap, flag) as 2', () => {
     expect(xLength('😀')).toBe(2);
     expect(xLength('⚛️')).toBe(2); // U+269B + FE0F
     expect(xLength('🏗️')).toBe(2);
+    expect(xLength('👨‍👩‍👧')).toBe(2); // ZWJ family
+    expect(xLength('1️⃣')).toBe(2); // keycap
+    expect(xLength('🇫🇷')).toBe(2); // regional-indicator flag
+  });
+
+  it('counts code points outside the twitter-text light ranges as 2 (undercounting these is what X rejects)', () => {
+    expect(xLength('…')).toBe(2); // U+2026, the ellipsis our clamp adds
+    expect(xLength('→')).toBe(2);
+    expect(xLength('€')).toBe(2);
+    expect(xLength('日本語')).toBe(6);
+    expect(xLength('—')).toBe(1); // U+2014 is inside 8208..8223
+    expect(xLength('’')).toBe(1); // U+2019 typographic apostrophe
+  });
+
+  it('normalizes to NFC before counting (a decomposed accent is one character)', () => {
+    expect(xLength('e\u0301')).toBe(1);
+  });
+
+  it('counts www. links as 23 as well', () => {
+    expect(xLength('www.example.com/a/very/long/path')).toBe(23);
+  });
+});
+
+describe('clampTweetText (publish-time guard)', () => {
+  it('leaves a tweet that already fits untouched', () => {
+    const tweet = '📰 Nouveauté React\nUn point clé.\nhttps://example.com/a';
+    expect(clampTweetText(tweet, 280)).toBe(tweet);
+  });
+
+  it('shortens the text but keeps the trailing source link intact', () => {
+    const tweet = `📰 ${'Mot '.repeat(80)}\nhttps://example.com/article-1`;
+    const out = clampTweetText(tweet, 280);
+    expect(xLength(out)).toBeLessThanOrEqual(280);
+    expect(out.endsWith('https://example.com/article-1')).toBe(true);
+    expect(out).toContain('…');
+  });
+
+  it('never leaves a broken surrogate when the cut lands inside an emoji', () => {
+    const tweet = `${'a'.repeat(279)}😀😀`;
+    const out = clampTweetText(tweet, 280);
+    expect(xLength(out)).toBeLessThanOrEqual(280);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(out)).toBe(false);
   });
 });
 
@@ -127,6 +170,24 @@ describe('assembleThread', () => {
       expect(xLength(tweet)).toBeLessThanOrEqual(280);
     }
     expect(result.tweets[0]).toContain('…');
+  });
+
+  it('keeps the weighted budget exact with emoji, ellipses and long words in the copy', () => {
+    const copy = makeCopy({
+      hook: 'Un hook très long avec des emojis 🚀🚀🚀 et des points de suspension… '.repeat(4),
+      tip: { title: `💡 Astuce ${'très '.repeat(40)}`, body: 'Corps de texte… '.repeat(40) },
+      news: [
+        {
+          sourceId: 'item-1',
+          title: `Un titre interminable… ${'mot '.repeat(40)}`,
+          whyItMatters: 'Une explication fleuve… '.repeat(40),
+        },
+      ],
+    });
+    const result = assembleThread({ ...options, copy, items: [makeItem(1)] });
+    for (const tweet of result.tweets) {
+      expect(xLength(tweet)).toBeLessThanOrEqual(280);
+    }
   });
 
   it('never exceeds maxThread: drops extra news tweets', () => {

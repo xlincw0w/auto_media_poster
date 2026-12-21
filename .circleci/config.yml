@@ -1,0 +1,26 @@
+version: 2.1
+
+jobs:
+  build-app:
+    docker:
+      - image: cimg/base:current
+    environment:
+      IMAGE_NAME: audio-media-poster
+    steps:
+      - checkout
+      - setup_remote_docker
+      - run:
+          name: Build and push image
+          command: |
+            echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+            docker build -t $DOCKER_USERNAME/$IMAGE_NAME:$CIRCLE_SHA1 -f ./deploy/Dockerfile .
+            docker push $DOCKER_USERNAME/$IMAGE_NAME:$CIRCLE_SHA1
+
+workflows:
+  build:
+    jobs:
+      - build-app:
+          context: docker-creds
+          filters:
+            branches:
+              only: [main]

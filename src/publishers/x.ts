@@ -5,7 +5,7 @@ import type { PublishResult } from './interface.js';
 import { logger } from '../logger.js';
 import { saveState, pruneState, withPostedItems } from '../state.js';
 import { normalizeUrl } from '../pipeline/normalize.js';
-import { xLength } from '../formatters/xThread.js';
+import { clampTweetText, xLength } from '../formatters/xThread.js';
 import { isFrenchText, newsHeadlineOf } from '../text/language.js';
 import {
   isAccessTokenFresh,
@@ -171,6 +171,13 @@ export function explainXError(err: unknown): unknown {
   if (status === 401) {
     return new Error('Token X refusé (HTTP 401) : relancez « npm run auth » pour réautoriser le compte.');
   }
+  if (text.includes('longer than') && text.includes('character')) {
+    return new Error(
+      'X refuse le tweet : la limite du compte est de 280 caractères pondérés (compte sans X Premium). ' +
+        'Un lien compte 23 caractères et un emoji 2. Réduisez X_MAX_CHARS (par ex. 270) ou passez le compte ' +
+        'à X Premium, puis relancez « npm run publish ».',
+    );
+  }
   return err;
 }
 
@@ -231,9 +238,13 @@ export async function publishThreadToX(options: PublishXOptions): Promise<Publis
 
   // ── Dry run: preview only, no state change, no API call ──────────────────
   if (dryRun) {
-    print(`── DRY RUN — fil de ${texts.length} tweet(s) pour ${draft.dateKey} (${draft.theme}) ──`);
-    texts.forEach((text, index) => {
-      print(`[${index + 1}/${texts.length}] (${xLength(text)}/${config.xMaxChars})`);
+    // Preview exactly what would be posted (including the length guard below).
+    const previewTexts = texts.map((text) =>
+      xLength(text) > config.xMaxChars ? clampTweetText(text, config.xMaxChars) : text,
+    );
+    print(`── DRY RUN — fil de ${previewTexts.length} tweet(s) pour ${draft.dateKey} (${draft.theme}) ──`);
+    previewTexts.forEach((text, index) => {
+      print(`[${index + 1}/${previewTexts.length}] (${xLength(text)}/${config.xMaxChars})`);
       print(text);
       print('');
     });
@@ -241,7 +252,7 @@ export async function publishThreadToX(options: PublishXOptions): Promise<Publis
       dateKey: draft.dateKey,
       runId: draft.runId,
       status: 'published',
-      tweets: texts.map((text, index) => ({ index, text })),
+      tweets: previewTexts.map((text, index) => ({ index, text })),
       updatedAt: now(),
     };
     return { thread: preview, tweetIds: [], dryRun: true, skipped: false, state: options.state };
@@ -306,6 +317,22 @@ export async function publishThreadToX(options: PublishXOptions): Promise<Publis
       dateKey: draft.dateKey,
       alreadyPosted: record.tweets.filter((t) => t.id).length,
       total: record.tweets.length,
+    });
+  }
+
+  // ── Hard length guard: X rejects any tweet over the account limit (280 without Premium) ──
+  // Drafts are assembled within X_MAX_CHARS, but a draft written before the counter matched
+  // X's weighting (or restored from cache) must never fail the whole thread mid-way.
+  let clampedTweets = 0;
+  record.tweets = record.tweets.map((tweet) => {
+    if (tweet.id || xLength(tweet.text) <= config.xMaxChars) return tweet;
+    clampedTweets += 1;
+    return { ...tweet, text: clampTweetText(tweet.text, config.xMaxChars) };
+  });
+  if (clampedTweets > 0) {
+    logger.warn('Tweets trop longs pour X — tronqués avant publication', {
+      tweets: clampedTweets,
+      maxChars: config.xMaxChars,
     });
   }
   save(state);

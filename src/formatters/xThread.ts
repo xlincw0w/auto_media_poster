@@ -2,49 +2,75 @@ import type { ContentItem, DraftCopy, ThemeId } from '../types.js';
 import { THEMES } from '../themes.js';
 import { clampText } from '../pipeline/normalize.js';
 
-const URL_RE = /https?:\/\/[^\s]+/g;
-const URL_WEIGHT = 23; // t.co link length counted by X
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const URL_WEIGHT = 23; // twitter-text `transformedURLLength` (t.co)
+const EMOJI_WEIGHT = 2; // twitter-text `defaultWeight` (200/100) per emoji sequence
 
-function isWideCodePoint(cp: number): boolean {
-  return (
-    (cp >= 0x1100 && cp <= 0x115f) ||
-    (cp >= 0x2600 && cp <= 0x27bf) ||
-    (cp >= 0x2e80 && cp <= 0xa4cf) ||
-    (cp >= 0xac00 && cp <= 0xd7a3) ||
-    (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0xfe30 && cp <= 0xfe4f) ||
-    (cp >= 0xff00 && cp <= 0xff60) ||
-    (cp >= 0xffe0 && cp <= 0xffe6) ||
-    (cp >= 0x1f000 && cp <= 0x1faff)
-  );
+/**
+ * twitter-text v3 weights (config/v3.json: `scale: 100`, `defaultWeight: 200`).
+ * Code points inside these ranges weigh 1; every other code point weighs 2.
+ */
+const LIGHT_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x0000, 0x10ff], // 0..4351 — Latin, Greek, Cyrillic, Hebrew, Arabic…
+  [0x2000, 0x200d], // 8192..8205 — spaces, ZWJ
+  [0x2010, 0x201f], // 8208..8223 — dashes, quotes
+  [0x2032, 0x2037], // 8242..8247 — primes
+];
+
+/**
+ * One emoji sequence (variation selector, ZWJ, keycap, flag) is a single emoji for X,
+ * exactly like `twemoji-parser` does in twitter-text when `emojiParsingEnabled` is set.
+ */
+const EMOJI_RE =
+  /\p{Regional_Indicator}{1,2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*/gu;
+
+function codePointWeight(cp: number): number {
+  for (const [start, end] of LIGHT_RANGES) {
+    if (cp >= start && cp <= end) return 1;
+  }
+  return 2;
 }
 
 function countPlainWeight(text: string): number {
   let count = 0;
-  for (const ch of text) {
-    const cp = ch.codePointAt(0)!;
-    if (cp === 0xfe0f || cp === 0x200d) continue; // variation selectors / ZWJ are free
-    count += isWideCodePoint(cp) ? 2 : 1;
+  let lastIndex = 0;
+  for (const match of text.matchAll(EMOJI_RE)) {
+    const start = match.index ?? 0;
+    for (const ch of text.slice(lastIndex, start)) count += codePointWeight(ch.codePointAt(0)!);
+    count += EMOJI_WEIGHT;
+    lastIndex = start + match[0].length;
   }
+  for (const ch of text.slice(lastIndex)) count += codePointWeight(ch.codePointAt(0)!);
   return count;
 }
 
-/** X weighted character count: URLs count as 23, wide chars/emoji as 2, others as 1. */
+/**
+ * X weighted character count, mirroring twitter-text v3 `parseTweet`: the text is
+ * NFC-normalized, each URL weighs 23, one emoji sequence weighs 2 and every other
+ * code point weighs 1 or 2 depending on the config ranges (so `…`, `→`, `€` and
+ * CJK/emoji text weigh 2 — undercounting them is what X rejects as "too long").
+ */
 export function xLength(text: string): number {
+  const normalized = text.normalize();
   let count = 0;
   let lastIndex = 0;
-  for (const match of text.matchAll(URL_RE)) {
+  for (const match of normalized.matchAll(URL_RE)) {
     const start = match.index ?? 0;
-    count += countPlainWeight(text.slice(lastIndex, start));
+    count += countPlainWeight(normalized.slice(lastIndex, start));
     count += URL_WEIGHT;
     lastIndex = start + match[0].length;
   }
-  count += countPlainWeight(text.slice(lastIndex));
+  count += countPlainWeight(normalized.slice(lastIndex));
   return count;
 }
 
 export function extractUrls(text: string): string[] {
   return (text.match(URL_RE) ?? []).map((u) => u.replace(/[).,;!?]+$/, ''));
+}
+
+/** Drops a dangling high surrogate left behind by a code-unit cut (e.g. inside an emoji). */
+function stripLoneSurrogate(text: string): string {
+  return text.replace(/[\uD800-\uDBFF]$/, '');
 }
 
 /** Clamps a text so its X weighted length fits `budget` (word-boundary ellipsis). */
@@ -60,7 +86,27 @@ export function clampToXLength(text: string, budget: number): string {
     if (xLength(clampText(t, mid)) <= budget) lo = mid;
     else hi = mid - 1;
   }
-  return clampText(t, lo).trim();
+  return stripLoneSurrogate(clampText(t, lo)).trim();
+}
+
+/**
+ * Last-resort clamp applied right before publishing: keeps the trailing source link
+ * intact (a truncated URL is useless) and shortens the text above it instead.
+ */
+export function clampTweetText(text: string, limit: number): string {
+  const t = text.normalize();
+  if (limit <= 0) return '';
+  if (xLength(t) <= limit) return t;
+  const urls = [...t.matchAll(URL_RE)];
+  const lastUrl = urls.at(-1);
+  if (!lastUrl || lastUrl.index === undefined) return clampToXLength(t, limit);
+  const tail = t.slice(lastUrl.index);
+  const head = t.slice(0, lastUrl.index);
+  const separator = head.trimEnd() ? 1 : 0; // newline between the text and the link
+  const headBudget = limit - xLength(tail) - separator;
+  if (headBudget <= 0) return tail.trim();
+  const headOut = clampToXLength(head.trimEnd(), headBudget);
+  return `${headOut}\n${tail}`.trim();
 }
 
 export function sanitizeHashtags(tags: string[], themeId: ThemeId): string[] {

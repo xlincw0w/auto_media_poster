@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppConfig } from '../config.js';
 import type { Draft, State } from '../types.js';
 import { emptyState } from '../state.js';
+import { xLength } from '../formatters/xThread.js';
 import {
   createXClient,
   explainXError,
@@ -218,6 +219,43 @@ describe('publishThreadToX', () => {
     expect(calls).toHaveLength(0);
   });
 
+  it('clamps a tweet that exceeds the account limit before posting it', async () => {
+    const long = "Gardez l'interface réactive pendant les mutations async. ".repeat(10);
+    expect(xLength(long)).toBeGreaterThan(280);
+    const { client, calls } = fakeClient();
+    const result = await publishThreadToX({
+      draft: makeDraft({ tweets: [long] }),
+      state: emptyState(),
+      config: makeConfig(),
+      clientFactory: () => client,
+      save: () => {},
+      sleep: async () => {},
+    });
+    expect(calls).toHaveLength(1);
+    expect(xLength(calls[0]!.text)).toBeLessThanOrEqual(280);
+    expect(calls[0]!.text).toContain('…');
+    expect(result.thread.tweets[0]!.text).toBe(calls[0]!.text);
+    expect(result.tweetIds).toEqual(['tweet-1']);
+  });
+
+  it('dry-run previews the clamped text that would actually be posted', async () => {
+    const long = "Gardez l'interface réactive pendant les mutations async. ".repeat(10);
+    const lines: string[] = [];
+    await publishThreadToX({
+      draft: makeDraft({ tweets: [long] }),
+      state: emptyState(),
+      config: makeConfig(),
+      dryRun: true,
+      clientFactory: () => fakeClient().client,
+      save: () => {},
+      print: (line) => lines.push(line),
+    });
+    const body = lines.filter((line) => line && !line.startsWith('[') && !line.startsWith('──'));
+    expect(body).toHaveLength(1);
+    expect(xLength(body[0]!)).toBeLessThanOrEqual(280);
+    expect(body[0]).toContain('…');
+  });
+
   it('dry-run previews the thread without calling the API or mutating state', async () => {
     const { client, calls } = fakeClient();
     const lines: string[] = [];
@@ -399,6 +437,21 @@ describe('explainXError', () => {
 
   it('explains a rejected token', () => {
     expect((explainXError({ code: 401 }) as Error).message).toMatch(/npm run auth/);
+  });
+
+  it('explains the 280-character limit of an account without X Premium', () => {
+    const err = explainXError({
+      code: 403,
+      data: {
+        status: 403,
+        title: 'Forbidden',
+        detail:
+          'This account cannot create Posts longer than 280 characters. Shorten the text, or subscribe to X Premium to create longer Posts. A link counts as 23 characters and an emoji as 2.',
+      },
+    });
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/280 caractères pondérés/);
+    expect((err as Error).message).toMatch(/X_MAX_CHARS/);
   });
 
   it('returns other errors untouched', () => {

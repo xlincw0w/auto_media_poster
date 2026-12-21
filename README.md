@@ -23,7 +23,7 @@ scheduler (10:00 Europe/Paris)
        │     → assemblage déterministe du fil (les URLs viennent du code, jamais du LLM)
        │     → draft.aN.json + sources.aN.json
        ├─ Processus B : validate.ts   ── règles déterministes + LLM #2 « Réviseur » (température 0)
-       │     règles : longueur pondérée X <= 280, fil 1..6 tweets, URLs ⊆ sources,
+       │     règles : longueur pondérée X (twitter-text v3) <= 280, fil 1..6 tweets, URLs ⊆ sources,
        │              1 lien/tweet, pas de doublon d'URL, <= 2 hashtags, français, pas de shouting…
        │     juge : rubrique fidélité/français/ton → verdict.aN.json { decision, score, issues[] }
        ├─ runner : approve → Processus C publish.ts (fil X + état)
@@ -91,7 +91,7 @@ cp .env.example .env   # puis renseigner les clés
 | `X_REFRESH_TOKEN` | — | Amorçage optionnel : refresh token obtenu par `npm run auth` (CI / volume neuf) |
 | `X_TOKEN_FILE` | `data/x-oauth2.json` | Persistance des tokens OAuth 2.0 (access 2 h + refresh tourné à chaque usage) |
 | `X_CALLBACK_URL` | `http://127.0.0.1:8765/callback` | Callback local de `npm run auth` (doit correspondre exactement à celui déclaré dans l'app) |
-| `X_MAX_CHARS` | `280` | Longueur pondérée max par tweet (compte Premium : valeur plus haute possible, le fil reste le mode par défaut) |
+| `X_MAX_CHARS` | `280` | Longueur pondérée max par tweet, comptée comme X (twitter-text v3 : lien = 23, emoji = 2, accents/CJK = 1 ou 2). 280 = limite d'un compte sans X Premium ; un tweet trop long est tronqué (lien préservé) juste avant publication |
 | `X_MAX_THREAD` | `6` | Nombre max de tweets dans le fil |
 | `FORCE_THEME` | — | `react \| node \| agentic-ai \| system-design \| devops \| recap` |
 | `STATE_FILE` | `data/state.json` | État persistant (garde « déjà publié aujourd'hui », historique 60 j, reprise de fil) |
