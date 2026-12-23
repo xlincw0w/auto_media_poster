@@ -1,14 +1,14 @@
 # Auto Media Poster
 
-Bot de veille tech quotidien en **français** pour **X.com**, avec un pipeline **deux processus** :
+Bot de veille tech en **français** pour **X.com**, avec un pipeline **deux processus** :
 un agent **Rédacteur** (LLM) génère le fil, un agent **Réviseur** (règles déterministes + juge LLM indépendant)
-le valide avant publication. Publication tous les jours à **10:00 Europe/Paris**.
+le valide avant publication. Publication du **lundi au samedi** à **10:00 Europe/Paris** (dimanche = jour de repos, aucune publication).
 
 Thèmes couverts : Software Engineering, Agentic AI, System Design, DevOps — orientés stack **React + Node**.
 
 - **LLM** : `deepseek-v4.1-flash` via [Cheaper Inference](https://api.cheaperinference.com/v1) (API compatible OpenAI, SDK `openai`).
 - **Publication** : X.com uniquement (OAuth 2.0 user context — Authorization Code + PKCE, refresh token, `POST /2/tweets`, fil auto-répondu).
-- **Scheduler** : script « one-shot » idempotent à lancer par GitHub Actions, Kubernetes CronJob, Docker ou Task Scheduler Windows (voir `deploy/`).
+- **Scheduler** : script « one-shot » idempotent à lancer du **lundi au samedi** par GitHub Actions, Kubernetes CronJob, Docker ou Task Scheduler Windows (voir `deploy/`). Dimanche = aucun run.
 
 ---
 
@@ -50,7 +50,8 @@ scheduler (10:00 Europe/Paris)
 | Mercredi | 🤖 Agentic AI |
 | Jeudi | 🏗️ System Design |
 | Vendredi | 🚀 DevOps |
-| Week-end | 🗞️ Récap de la semaine |
+| Samedi | 🗞️ Récap de la semaine |
+| Dimanche | — (jour de repos, aucune publication) |
 
 Chaque fil : tweet 1 = en-tête + accroche + 💡 astuce du jour, tweets 2..n = 📰 une actu par tweet (titre + « pourquoi c'est important » + lien), dernier tweet = 🏷️ hashtags (2 max, ou ajoutés au dernier tweet si budget épuisé).
 
@@ -190,15 +191,15 @@ data/
 
 ---
 
-## Déploiement (10:00 Europe/Paris)
+## Déploiement (lundi–samedi, 10:00 Europe/Paris)
 
 Le script est **one-shot et idempotent** : choisissez un seul scheduler.
 
 - **GitHub Actions** — `deploy/github-actions.yml` → copier en `.github/workflows/daily-post.yml`, ajouter les secrets. Le `schedule` accepte `timezone: 'Europe/Paris'` (DST-safe). Le répertoire `data/` est restauré/sauvegardé via `actions/cache` (runners éphémères). `workflow_dispatch` permet `dry_run`, `force`, `theme`.
-- **Kubernetes CronJob** — `deploy/k8s-cronjob.yaml` : `schedule: "0 10 * * *"` + `timeZone: "Europe/Paris"`, `concurrencyPolicy: Forbid`, PVC pour `/app/data`, `fsGroup: 10001` (le conteneur tourne en uid 10001). Autorisation X **une seule fois** via `deploy/k8s-bootstrap-job.yaml` (voir ci-dessous).
+- **Kubernetes CronJob** — `deploy/k8s-cronjob.yaml` : `schedule: "0 10 * * 1-6"` (lundi–samedi, dimanche = repos) + `timeZone: "Europe/Paris"`, `concurrencyPolicy: Forbid`, PVC pour `/app/data`, `fsGroup: 10001` (le conteneur tourne en uid 10001). Autorisation X **une seule fois** via `deploy/k8s-bootstrap-job.yaml` (voir ci-dessous).
 - **Docker** — `docker build -f deploy/Dockerfile -t auto-media-poster .` puis `docker run --rm --env-file .env -v amp-data:/app/data auto-media-poster run`.
-- **Windows Task Scheduler** — `deploy/task-scheduler.ps1` (enregistre une tâche quotidienne à 10:00 ; le trigger suit le fuseau **local** de la machine — à exécuter sur un hôte réglé sur Europe/Paris).
-- **Daemon intégré** — `npm run daemon` (croner, `timezone: 'Europe/Paris'`), si vous préférez un processus toujours actif.
+- **Windows Task Scheduler** — `deploy/task-scheduler.ps1` (enregistre une tâche du lundi au samedi à 10:00 ; le trigger suit le fuseau **local** de la machine — à exécuter sur un hôte réglé sur Europe/Paris).
+- **Daemon intégré** — `npm run daemon` (croner, `timezone: 'Europe/Paris'`, `0 10 * * 1-6` = lundi–samedi), si vous préférez un processus toujours actif.
 
 ### Kubernetes — autorisation X (une seule fois)
 
@@ -218,13 +219,15 @@ kubectl create secret generic auto-media-poster --from-env-file=.env \
 kubectl apply -f deploy/k8s-bootstrap-job.yaml
 kubectl logs -f job/auto-media-poster-bootstrap   # attendu : « ✅ Token X valide — connecté en tant que @compte »
 
-# 4. Planifier la publication quotidienne
+# 4. Planifier la publication (lundi au samedi)
 kubectl apply -f deploy/k8s-cronjob.yaml
 ```
 
 Si vous changez les scopes/permissions de l'app X, ou si le PVC est supprimé : refaire les étapes 1 → 3. Le Secret `X_REFRESH_TOKEN` peut devenir périmé après rotation — c'est sans conséquence (le fichier du PVC est prioritaire, et le code retombe sur le seed si le fichier est refusé).
 
 > Le garde-fou « déjà publié aujourd'hui » utilise la date **Europe/Paris calculée dans le code** (`Intl.DateTimeFormat`), donc un déclenchement légèrement décalé ou deux schedulers actifs ne peuvent pas produire deux fils le même jour.
+
+> Le **dimanche**, l'orchestrateur s'arrête immédiatement (jour de repos) : aucun appel LLM, aucune publication — même avec `--force`.
 
 ---
 

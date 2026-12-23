@@ -47,7 +47,12 @@ export function isWeekend(dateKey: string): boolean {
   return day === 0 || day === 6;
 }
 
-/** Theme rotation: Mon React, Tue Node, Wed Agentic AI, Thu System Design, Fri DevOps, weekend Recap. */
+/** Sunday is a rest day: the orchestrator skips it entirely (no run, no post). */
+export function isSunday(dateKey: string): boolean {
+  return weekdayOfDateKey(dateKey) === 0;
+}
+
+/** Theme rotation: Mon React, Tue Node, Wed Agentic AI, Thu System Design, Fri DevOps, Sat Recap — Sunday is a rest day (no run). */
 export function themeForDateKey(dateKey: string): ThemeId {
   switch (weekdayOfDateKey(dateKey)) {
     case 1:

@@ -1,4 +1,5 @@
-# Example GitHub Actions workflow — runs Auto Media Poster every day at 10:00 Europe/Paris.
+# Example GitHub Actions workflow — runs Auto Media Poster Monday–Saturday at 10:00 Europe/Paris.
+# Sunday is a rest day: no run, no post.
 # Copy this file to `.github/workflows/daily-post.yml` and add the secrets below
 # (Repository → Settings → Secrets and variables → Actions).
 #
@@ -14,8 +15,9 @@ name: Daily X post (Auto Media Poster)
 
 on:
   schedule:
+    # Monday–Saturday (1-6): Sunday is a rest day, no post.
     # GitHub Actions supports IANA timezones in schedule (DST-safe: 10:00 Paris year-round).
-    - cron: '0 10 * * *'
+    - cron: '0 10 * * 1-6'
       timezone: 'Europe/Paris'
   workflow_dispatch:
     inputs:

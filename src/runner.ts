@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { AppConfig } from './config.js';
 import type { AuditRecord, ThemeId, Verdict } from './types.js';
 import { logger } from './logger.js';
-import { parisDateKey } from './time.js';
+import { isSunday, parisDateKey } from './time.js';
 import { loadState, wasPostedToday } from './state.js';
 import { acquireLock, getRunPaths, readDraft, readVerdict, releaseLock, writeAudit } from './mailbox.js';
 
@@ -55,6 +55,13 @@ export function spawnStep(step: string, args: string[]): Promise<number> {
  */
 export async function runOrchestrator(config: AppConfig, options: RunnerOptions): Promise<number> {
   const dateKey = parisDateKey();
+
+  // Dimanche = jour de repos : strict no-op, même avec `--force`.
+  if (isSunday(dateKey)) {
+    logger.info('Dimanche — jour de repos, aucun run.', { dateKey });
+    return 0;
+  }
+
   const dryRun = options.dryRun ?? config.dryRun;
   const force = options.force ?? false;
   const state = loadState(config.stateFile);

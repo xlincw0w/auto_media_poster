@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addDays,
   formatFrenchDate,
+  isSunday,
   isWeekend,
   parisDateKey,
   themeForDateKey,
@@ -44,6 +45,12 @@ describe('theme rotation', () => {
     expect(isWeekend('2026-01-10')).toBe(true);
     expect(isWeekend('2026-01-11')).toBe(true);
     expect(isWeekend('2026-01-09')).toBe(false);
+  });
+
+  it('detects Sundays (rest day, no publication)', () => {
+    expect(isSunday('2026-01-11')).toBe(true);
+    expect(isSunday('2026-01-10')).toBe(false);
+    expect(isSunday('2026-01-05')).toBe(false);
   });
 });
 
